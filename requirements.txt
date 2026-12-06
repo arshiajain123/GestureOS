@@ -1,0 +1,25 @@
+# GestureOS
+# Install on Python 3.10, 3.11, or 3.12.
+#
+# mediapipe 0.10.21 is the last release that still provides mp.solutions
+# (including mp.solutions.hands). Versions 0.10.30 and newer removed that API.
+# It requires numpy<2 and protobuf>=4.25.3,<5.
+#
+# opencv-contrib-python supplies cv2. Do not also install opencv-python;
+# the two distributions both ship cv2 and conflict. MediaPipe depends on
+# the contrib package.
+#
+# streamlit 1.60.0 is the newest 1.x release whose protobuf pin still
+# accepts 4.25.x. streamlit 1.61+ requires protobuf>=5.26, which breaks
+# mediapipe 0.10.21.
+#
+# Linux only: PyAutoGUI's MouseInfo import calls sys.exit unless tkinter
+# is installed (Debian/Ubuntu: sudo apt install python3-tk). That is a
+# system package, not a pip dependency.
+
+mediapipe==0.10.21
+numpy==1.26.4
+opencv-contrib-python==4.11.0.86
+protobuf==4.25.8
+pyautogui==0.9.54
+streamlit==1.60.0
