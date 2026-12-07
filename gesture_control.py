@@ -34,9 +34,11 @@ FRAME_MARGIN = 100
 # Pixel distances on the camera frame (after converting landmarks to pixels).
 CLICK_THRESHOLD = 20
 RIGHT_CLICK_THRESHOLD = 20
-SCROLL_THRESHOLD = 20
+SCROLL_THRESHOLD = 35
 DRAG_THRESHOLD = 20
-ZOOM_PINCH_THRESHOLD = 40
+ZOOM_PINCH_THRESHOLD = 35
+SCROLL_SPEED = 15
+ZOOM_RELEASE_THRESHOLD = 55
 
 # pyautogui.scroll receives the index fingertip's vertical change divided by this.
 SCROLL_SCALE = 5
@@ -76,7 +78,7 @@ def main() -> None:
     drag_mode_active = False
 
     last_zoom_time = 0.0
-    left_hand_pinched = False
+    zoom_locked = False
 
     while cap.isOpened():
         success, image = cap.read()
@@ -143,8 +145,9 @@ def main() -> None:
                         previous_scroll_y = index_y
                         scroll_mode_active = True
                     delta_y = index_y - previous_scroll_y
-                    pyautogui.scroll(int(delta_y / SCROLL_SCALE))
-                    previous_scroll_y = index_y
+                    if abs(delta_y) > 2:
+                        pyautogui.scroll(int(-delta_y * SCROLL_SPEED))
+                        previous_scroll_y = index_y
 
                 elif right_click_distance < RIGHT_CLICK_THRESHOLD and not right_click_locked:
                     cv2.circle(image, (thumb_x, thumb_y), MARKER_RADIUS, COLOR_RIGHT_CLICK, cv2.FILLED)
@@ -189,35 +192,41 @@ def main() -> None:
             right_click_locked = False
             drag_mode_active = False
 
-        # Left hand: pinch sends Ctrl+minus, release sends Ctrl+plus.
+                # Left hand: thumb+index zooms out, thumb+middle zooms in. One zoom per pinch.
         if left_hand_landmarks:
-            thumb_tip = left_hand_landmarks.landmark[mp_hands.HandLandmark.THUMB_TIP]
-            index_tip = left_hand_landmarks.landmark[mp_hands.HandLandmark.INDEX_FINGER_TIP]
+            lm = left_hand_landmarks.landmark
+            thumb_tip = lm[mp_hands.HandLandmark.THUMB_TIP]
+            index_tip = lm[mp_hands.HandLandmark.INDEX_FINGER_TIP]
+            middle_tip = lm[mp_hands.HandLandmark.MIDDLE_FINGER_TIP]
 
             thumb_x, thumb_y = int(thumb_tip.x * image_w), int(thumb_tip.y * image_h)
             index_x, index_y = int(index_tip.x * image_w), int(index_tip.y * image_h)
+            middle_x, middle_y = int(middle_tip.x * image_w), int(middle_tip.y * image_h)
 
-            cv2.circle(image, (thumb_x, thumb_y), MARKER_RADIUS, COLOR_LEFT_HAND, cv2.FILLED)
-            cv2.circle(image, (index_x, index_y), MARKER_RADIUS, COLOR_LEFT_HAND, cv2.FILLED)
+            for point in ((thumb_x, thumb_y), (index_x, index_y), (middle_x, middle_y)):
+                cv2.circle(image, point, MARKER_RADIUS, COLOR_LEFT_HAND, cv2.FILLED)
 
-            zoom_distance = math.hypot(thumb_x - index_x, thumb_y - index_y)
-            currently_pinched = zoom_distance < ZOOM_PINCH_THRESHOLD
-
+            zoom_out_distance = math.hypot(thumb_x - index_x, thumb_y - index_y)
+            zoom_in_distance = math.hypot(thumb_x - middle_x, thumb_y - middle_y)
             current_time = time.time()
-            if current_time - last_zoom_time > ZOOM_COOLDOWN_SECONDS:
-                if currently_pinched and not left_hand_pinched:
+
+            if zoom_locked:
+                # Wait until the hand opens before allowing the next zoom.
+                if zoom_out_distance > ZOOM_RELEASE_THRESHOLD and zoom_in_distance > ZOOM_RELEASE_THRESHOLD:
+                    zoom_locked = False
+            elif current_time - last_zoom_time > ZOOM_COOLDOWN_SECONDS:
+                if zoom_out_distance < ZOOM_PINCH_THRESHOLD:
                     pyautogui.hotkey("ctrl", "-")
                     print("Zoom Out!")
+                    zoom_locked = True
                     last_zoom_time = current_time
-                elif not currently_pinched and left_hand_pinched:
+                elif zoom_in_distance < ZOOM_PINCH_THRESHOLD:
                     pyautogui.hotkey("ctrl", "+")
                     print("Zoom In!")
+                    zoom_locked = True
                     last_zoom_time = current_time
-
-            left_hand_pinched = currently_pinched
         else:
-            # Dropping out of frame clears the pinch without sending zoom-in.
-            left_hand_pinched = False
+            zoom_locked = False
 
         cv2.imshow(WINDOW_TITLE, image)
         if cv2.waitKey(1) & 0xFF == ord("q"):

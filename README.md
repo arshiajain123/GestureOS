@@ -9,7 +9,7 @@ Streamlit page documents those gestures. It does not control the computer.
 ## Features
 
 - Right-hand pointer with smoothing, left click, right click, scroll, and click-and-drag
-- Left-hand pinch to zoom out and release to zoom in, with a short cooldown
+- Left-hand pinches to zoom: thumb and index zooms out, thumb and middle zooms in, once per pinch
 - Mirrored camera preview with a colored marker for the gesture in progress
 - Press `q` to quit
 - A companion reference page (`app.py`) that lists the same gestures as the controller
@@ -24,10 +24,10 @@ handedness labels after the frame is mirrored.
 | Right | Index fingertip | Moves the cursor (smoothed) |
 | Right | Thumb and index tips within 20 px | Left click, once per pinch |
 | Right | Thumb and middle tips within 20 px | Right click, once per pinch |
-| Right | Index and middle tips within 20 px, then move vertically | Scroll |
+| Right | Index and middle tips within 35 px, then move up or down | Scroll in the same direction |
 | Right | Thumb and ring tips within 20 px | Holds the left mouse button (drag) until the pinch opens |
-| Left | Thumb and index tips within 40 px | Zoom out (`Ctrl`+`-`) when the pinch closes |
-| Left | Open that pinch | Zoom in (`Ctrl`+`+`) when the pinch opens |
+| Left | Thumb and index tips within 35 px | Zoom out (`Ctrl`+`-`), once per pinch |
+| Left | Thumb and middle tips within 35 px | Zoom in (`Ctrl`+`+`), once per pinch |
 
 On the right hand, only one of drag, scroll, or click runs in a given frame.
 Drag is checked first. If there is no drag, scroll is checked before right
@@ -35,9 +35,8 @@ click, and right click is checked before left click. The cursor still follows
 the index fingertip in every case, including during a drag. The left hand can
 zoom while the right hand is on the mouse.
 
-Moving the pinched index and middle fingers **down** in the preview sends a
-positive scroll value, which PyAutoGUI treats as scrolling **up**. Moving them
-up scrolls down.
+Moving the joined index and middle fingers **up** scrolls the page up, and
+moving them **down** scrolls it down.
 
 ## Tech stack
 
@@ -86,7 +85,7 @@ both packages ship `cv2` and conflict. MediaPipe depends on the contrib package.
    | `RING_FINGER_TIP` | 16 |
 
 6. A gesture is a Euclidean distance (`math.hypot`) between two of those
-   points, compared with a fixed threshold of 20 pixels (40 for the zoom pinch).
+   points, compared with a fixed threshold of 20 pixels (35 for scroll and the zoom pinches).
 
 **Pointer smoothing.** The index fingertip is mapped from the inset rectangle
 `(100, width - 100)` by `(100, height - 100)` onto the full screen with
@@ -106,32 +105,27 @@ later frame that is not a drag and not a scroll, once the matching distance
 is back to 20 pixels or more. Holding the pinch does not repeat the click.
 
 **Scroll.** On the first frame the index and middle tips are together, the
-index fingertip's `y` is stored. Later frames pass
-`int((current_y - previous_y) / 5)` to `pyautogui.scroll`.
+index fingertip's `y` is stored. When the finger has moved more than 2 pixels,
+`int(-(current_y - previous_y) * SCROLL_SPEED)` is passed to `pyautogui.scroll`
+(`SCROLL_SPEED = 15`) and the stored `y` is updated. On Windows one scroll
+unit is a small fraction of a wheel notch, so the value is scaled up.
 
 **Drag.** Crossing under the 20 pixel thumb–ring distance calls `mouseDown()`
 once. Crossing back, or losing the right hand, calls `mouseUp()`.
 
-**Zoom cooldown.** A zoom hotkey is sent only when the left-hand pinch opens
-or closes at least 0.5 seconds after the previous zoom hotkey. The pinched
-flag still updates on cooldown frames, so a transition inside the window is
-skipped rather than delayed. Losing the left hand clears the flag and does
-not send zoom-in.
+**Zoom lock.** A zoom pinch fires once when the thumb comes within 35 pixels
+of the index (zoom out) or middle (zoom in) fingertip, at least 0.5 seconds
+after the previous zoom. It then locks, and the next zoom can only fire after
+both distances are back above 55 pixels, so holding or slowly opening a pinch
+does not zoom again. Losing the left hand clears the lock.
 
 ## Demo
 
-> **Placeholder.** A GIF is not included yet.
-> Record one and commit it as [`docs/demo.gif`](docs/demo.gif).
->
-> Show the camera window (`AI Gesture Control`) together with the desktop:
-> the cursor following the right index finger, a left click, a right click,
-> a scroll, a drag, and a left-hand zoom.
->
-> After that file exists, add this line under the heading so the GIF renders:
->
-> `![GestureOS demo](docs/demo.gif)`
+![GestureOS demo](docs/demo.gif)
 
-`docs/PUT_DEMO_GIF_HERE.txt` is only a note. Do not rename it to `demo.gif`.
+The camera window (right) controls a browser (left): scrolling a page,
+a right click that opens the context menu, moving the cursor, and a left
+click that opens a link.
 
 ## Setup
 
@@ -179,24 +173,20 @@ and the controller does not talk to this page.
 ## Known limitations
 
 - A webcam and a desktop session are required. With no camera, the script
-  opens, finds the capture closed, and exits. There is no recorded demo in
-  the repo yet.
+  opens, finds the capture closed, and exits.
 - Gesture quality depends on lighting, background, and how much of the hand
   is in frame. Detection confidence is fixed at 0.8. This repository does
   not report accuracy, latency, or frame-rate numbers; they were not measured.
 - Handedness comes from MediaPipe on the mirrored frame. A partly visible or
   sideways hand can be labeled Left when it is Right, or the reverse.
-- Pinch thresholds are fixed (20 pixels, 40 for zoom) on a frame requested at
+- Pinch thresholds are fixed (20 pixels, 35 for scroll and zoom) on a frame requested at
   640×480. A different camera resolution changes how large a pinch looks.
-- Scroll direction follows image `y`, so it feels inverted relative to the
-  finger: down in the preview scrolls up.
 - PyAutoGUI waits 0.1 seconds between its own calls by default (`PAUSE`).
   The script does not change that, so scrolls and moves can feel stepped.
 - Zoom keystrokes are delivered to the focused application. `Ctrl`+`-` and
   `Ctrl`+`+` zoom a browser; other apps may do something else, or nothing.
-- A drag releases the mouse button if the right hand disappears. A left-hand
-  pinch that leaves the frame does not send zoom-in.
-- A zoom transition during the 0.5 second cooldown is dropped, not repeated later.
+- A drag releases the mouse button if the right hand disappears.
+- A zoom pinch made during the 0.5 second cooldown is ignored, not repeated later.
 - The legacy MediaPipe Solutions API is unmaintained upstream. Newer
   `mediapipe` releases will not run this code without a port.
 - The Streamlit app is a static reference. It cannot see hands and cannot
@@ -211,7 +201,6 @@ and the controller does not talk to this page.
 - Draw the full hand skeleton on the preview.
 - Lower PyAutoGUI's pause for smoother motion, after checking it does not
   flood the input system.
-- Add the demo GIF at `docs/demo.gif`.
 - If still useful, design volume, mute, and app-switching gestures as new
   behavior. They are not implemented now.
 
